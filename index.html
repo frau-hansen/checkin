@@ -69,6 +69,7 @@
     .err { color: #d23a3a; margin-top: 10px; }
     .done { color: var(--ink); font-weight: 500; }
     .note { color: #666; font-size: 15px; line-height: 1.4; }
+    .ver { text-align: center; color: #999; font-size: 11px; letter-spacing: .05em; margin-top: 28px; }
     #busy { position: fixed; inset: 0; background: rgba(255,255,255,.92); display: flex; flex-direction: column;
             align-items: center; justify-content: center; gap: 18px; z-index: 50; text-transform: uppercase;
             letter-spacing: .1em; font-size: 14px; }
@@ -131,15 +132,19 @@
     </div>
   </div>
 
+  <div id="ver" class="ver"></div>
   <div id="fileReader" style="display:none"></div>
   <div id="busy" hidden><div class="spin"></div><div id="busyText">Wird geprüft …</div></div>
 </div>
 
 <script>
   /* ── Einstellung: Web-App-URL des Google Scripts (endet auf /exec) ── */
+  const APP_VERSION = '1.0 · 05.12.2026';   // bei jeder Änderung hochzählen
   const API_URL = 'https://script.google.com/macros/s/AKfycbw66Qz1-D4YGMBy3mjJ0r6evTZWcTRV4xCZkCFk51l4mQas2C3CWhWwdn9DClhTxAxKqw/exec';
 
   const $ = id => document.getElementById(id);
+  function showVersion(scriptV) { $('ver').textContent = 'App ' + APP_VERSION + (scriptV ? ' · Script ' + scriptV : ''); }
+  showVersion();
   let KEY = null, SESSION = null, WS = [], cur = null, cam = null, camOn = false, lastCode = '', lastAt = 0, busy = false;
 
   function store(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
@@ -226,7 +231,8 @@
   async function loadWorkshops() {
     busyOn('Workshops werden geladen …');
     try {
-      WS = (await call('workshops')).workshops;
+      const r = await call('workshops');
+      WS = r.workshops; showVersion(r.version);
       view('mainView'); renderWs();
     } catch (e) { if (e.code !== 'key' && e.code !== 'session') { view('pinView'); $('pinErr').textContent = e.message; } }
     finally { busyOff(); }
