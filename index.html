@@ -2,13 +2,13 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Reception">
   <meta name="theme-color" content="#fcbb84">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="icon" type="image/png" href="apple-touch-icon.png">
   <title>Dopamin Club Reception</title>
@@ -23,12 +23,13 @@
     }
     * { box-sizing: border-box; }
     :root { --peach: #fcbb84; --ink: #111; --paper: #fff; --hover: #ffdcb5; --grey: #c8c8c8; }
-    body { margin: 0; font-family: 'LL Brown', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    html { background: var(--peach); }   /* Fläche hinter der Statusleiste */
+    body { min-height: 100vh; margin: 0; font-family: 'LL Brown', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
            background: var(--paper); color: var(--ink); }
-    .wrap { max-width: 480px; margin: 0 auto; padding: 16px; }
+    .wrap { max-width: 480px; margin: 0 auto; padding: 16px; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
     h1 { font-size: 26px; margin: 4px 0 16px; text-transform: uppercase; letter-spacing: .05em; font-weight: 500; }
     .brand { background: var(--peach); margin: -16px -16px 18px; padding: 12px 16px calc(12px);
-             padding-top: calc(12px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 12px;
+             padding-top: calc(20px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 12px;
              border-bottom: 1px solid var(--ink); }
     .brand img { height: 48px; width: auto; display: block; }
     .brand .t { margin-left: auto; text-align: right; }
@@ -63,9 +64,19 @@
     .hit { background: #fff; border: 1px solid var(--ink); padding: 12px; margin-top: 8px; display: flex;
            justify-content: space-between; align-items: center; gap: 10px; }
     .hit button { width: auto; padding: 10px 14px; font-size: 16px; }
+    .counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 8px; margin-top: 10px; }
+    .counts button { margin: 0; font-size: 22px; min-height: 64px; }
     .err { color: #d23a3a; margin-top: 10px; }
     .done { color: var(--ink); font-weight: 500; }
     .note { color: #666; font-size: 15px; line-height: 1.4; }
+    #busy { position: fixed; inset: 0; background: rgba(255,255,255,.92); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 18px; z-index: 50; text-transform: uppercase;
+            letter-spacing: .1em; font-size: 14px; }
+    #busy[hidden] { display: none; }
+    .spin { width: 44px; height: 44px; border: 3px solid var(--peach); border-top-color: var(--ink);
+            border-radius: 50%; animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    button:disabled { opacity: .5; }
   </style>
 </head>
 <body>
@@ -121,6 +132,7 @@
   </div>
 
   <div id="fileReader" style="display:none"></div>
+  <div id="busy" hidden><div class="spin"></div><div id="busyText">Wird geprüft …</div></div>
 </div>
 
 <script>
@@ -135,6 +147,13 @@
   function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} }
   function view(name) { ['keyView', 'pinView', 'mainView'].forEach(v => $(v).hidden = v !== name); }
+  /* Ladeanzeige: erscheint nach kurzer Verzögerung, damit schnelle Antworten nicht flackern */
+  let busyTimer = null;
+  function busyOn(text) {
+    $('busyText').textContent = text || 'Wird geprüft …';
+    clearTimeout(busyTimer); busyTimer = setTimeout(() => { $('busy').hidden = false; }, 150);
+  }
+  function busyOff() { clearTimeout(busyTimer); $('busy').hidden = true; }
 
   /* ── Schnittstelle ── */
   async function call(action, data) {
@@ -191,21 +210,26 @@
 
   $('pinBtn').onclick = async () => {
     $('pinErr').textContent = '';
+    $('pinBtn').disabled = true; $('pin').blur();
+    busyOn('PIN wird geprüft …');
     try {
       const r = await call('login', { pin: $('pin').value.trim() });
       SESSION = r.session; store('session', SESSION); $('pin').value = '';
       await loadWorkshops();
     } catch (e) { if (e.code !== 'key') { view('pinView'); $('pinErr').textContent = e.message; } }
+    finally { busyOff(); $('pinBtn').disabled = false; }
   };
   $('pin').onkeydown = e => { if (e.key === 'Enter') $('pinBtn').click(); };
   $('logout').onclick = () => { store('session', null); SESSION = null; stopCam(); view('pinView'); };
 
   /* ── Workshop-Auswahl ── */
   async function loadWorkshops() {
+    busyOn('Workshops werden geladen …');
     try {
       WS = (await call('workshops')).workshops;
       view('mainView'); renderWs();
     } catch (e) { if (e.code !== 'key' && e.code !== 'session') { view('pinView'); $('pinErr').textContent = e.message; } }
+    finally { busyOff(); }
   }
   function curWs() { return WS.find(w => w.variationId === cur); }
   function renderWs() {
@@ -219,8 +243,8 @@
   }
   function renderStats(s) {
     const w = curWs(); if (!w) return;
-    if (s && s.gebucht !== undefined) { w.gebucht = s.gebucht; w.eingecheckt = s.eingecheckt; }
-    $('stats').textContent = `${w.gebucht} Plätze gebucht · ${w.eingecheckt} eingecheckt` +
+    if (s && s.gebucht !== undefined) { w.gebucht = s.gebucht; w.eingecheckt = s.eingecheckt; w.frei = Math.max(0, w.plaetze - w.gebucht); }
+    $('stats').textContent = `${w.gebucht} von ${w.plaetze} Plätzen gebucht · ${w.eingecheckt} da` +
       (w.frei !== null && w.frei !== undefined ? ` · ${w.frei} frei` : '');
   }
   function idle() {
@@ -239,18 +263,27 @@
       (i.names && i.buyer && i.names !== i.buyer ? `<span>Bestellt von ${esc(i.buyer)}</span>` : '') +
       `<span>${i.qty} ${i.qty === 1 ? 'Platz' : 'Plätze'} · ${esc(i.ticket)}</span>`;
   }
+  /* Auswahl, wie viele Personen da sind (bei Buchungen mit mehreren Plätzen) */
+  function counter(i, open) {
+    let h = '<div class="counts">';
+    for (let n = 1; n <= open; n++) h += btn(String(n), 'count', i.ticket + '|' + n);
+    return h + '</div>';
+  }
   function btn(label, fn, arg) { return `<button data-fn="${fn}" data-arg="${esc(arg)}">${label}</button>`; }
   document.addEventListener('click', e => {
     const b = e.target.closest('button[data-fn]'); if (!b) return;
-    ({ undo, force, pick })[b.dataset.fn](b.dataset.arg);
+    ({ undo, force, pick, count })[b.dataset.fn](b.dataset.arg);
   });
 
   function showRes(r) {
     if (r.stats) renderStats(r.stats);
     const i = r.info || {};
     switch (r.status) {
-      case 'ok':      buzz(80); show('ok', `✓ OK${who(i)}${btn('Rückgängig', 'undo', i.ticket)}`); break;
-      case 'already': buzz([60, 60, 60]); show('warn', `⚠️ Bereits eingecheckt um ${esc(i.checked)}${who(i)}`); break;
+      case 'ok':      buzz(80); pendingForce = false;
+                      show('ok', `✓ OK${i.qty > 1 ? ` · ${i.present} von ${i.qty} da` : ''}${who(i)}${btn('Rückgängig', 'undo', i.ticket)}`); break;
+      case 'already': buzz([60, 60, 60]); show('warn', `⚠️ Bereits eingecheckt um ${esc(i.checked)}${i.qty > 1 ? ` · alle ${i.qty} da` : ''}${who(i)}`); break;
+      case 'count':   buzz(40); show('warn', `Wie viele sind da?${who(i)}${counter(i, i.qty)}`); break;
+      case 'partial': buzz(40); show('warn', `${i.present} von ${i.qty} bereits da (seit ${esc(i.checked)})${who(i)}<span>Wie viele kommen jetzt dazu?</span>${counter(i, i.qty - i.present)}`); break;
       case 'unpaid':  buzz([60, 60, 60]); show('warn', `💶 Nicht bezahlt${who(i)}${btn('Trotzdem einchecken', 'force', i.ticket)}`); break;
       case 'wrong':   buzz([200, 100, 200]); show('bad', `❌ Falscher Termin<span>Ticket gilt für</span><b>${esc(r.other)}</b><span>${esc(r.ticket)}</span>`); break;
       case 'undone':  show('idle', 'Check-in zurückgenommen'); break;
@@ -258,17 +291,21 @@
     }
   }
 
-  async function handle(code, forceIt) {
+  let pendingForce = false;
+  async function handle(code, forceIt, cnt) {
     if (!cur) return;
     const now = Date.now();
-    if (busy || (!forceIt && code === lastCode && now - lastAt < 3000)) return;
+    if (busy || (!forceIt && !cnt && code === lastCode && now - lastAt < 3000)) return;
     busy = true; lastCode = code; lastAt = now;
+    if (forceIt) pendingForce = true;
+    if (!cnt && !forceIt) pendingForce = false;
     show('idle', 'Prüfe …');
-    try { showRes(await call('checkin', { variationId: cur, code, force: !!forceIt })); }
+    try { showRes(await call('checkin', { variationId: cur, code, force: pendingForce, count: cnt || 0 })); }
     catch (e) { show('bad', '❌ ' + esc(e.message)); }
     finally { busy = false; }
   }
   function force(ticket) { lastCode = ''; handle(ticket, true); }
+  function count(arg) { const [ticket, n] = String(arg).split('|'); lastCode = ''; handle(ticket, false, Number(n)); }
   async function undo(ticket) {
     try { showRes(await call('undo', { variationId: cur, ticket })); } catch (e) { show('bad', '❌ ' + esc(e.message)); }
   }
@@ -301,12 +338,14 @@
   /* ── Suche ── */
   async function search() {
     if (!cur) return;
+    $('hits').innerHTML = '<div class="hit">Suche …</div>';
     try {
       const list = (await call('search', { variationId: cur, query: $('q').value })).hits;
       $('hits').innerHTML = list.length ? list.map(i => `
         <div class="hit">
           <div><b>${esc(i.names || i.buyer)}</b><br><small>${i.qty} × · ${esc(i.ticket)}${i.paid ? '' : ' · nicht bezahlt'}</small></div>
-          ${i.checked ? `<span class="done">✓ ${esc(i.checked)}</span>` : btn('Einchecken', 'pick', i.ticket)}
+          ${i.checked && i.present >= i.qty ? `<span class="done">✓ ${esc(i.checked)}</span>`
+            : (i.checked ? `<span class="done">${i.present}/${i.qty}</span>` : '') + btn(i.checked ? 'Weitere' : 'Einchecken', 'pick', i.ticket)}
         </div>`).join('') : '<div class="hit">Keine Treffer</div>';
     } catch (e) { $('hits').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
   }
