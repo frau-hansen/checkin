@@ -60,6 +60,7 @@
     .warn button, .bad button { background: var(--ink); color: #fff; }
     .info { background: #fff; color: #555; font-size: 17px; }
     .result button { margin-top: 10px; }
+    .result button.next { background: #fff !important; color: var(--ink) !important; border: 1px solid var(--ink); }
     #reader { margin-top: 12px; overflow: hidden; }
     .hit { background: #fff; border: 1px solid var(--ink); padding: 12px; margin-top: 8px; display: flex;
            justify-content: space-between; align-items: center; gap: 10px; }
@@ -139,7 +140,7 @@
 
 <script>
   /* ── Einstellung: Web-App-URL des Google Scripts (endet auf /exec) ── */
-  const APP_VERSION = '1.1 · 05.12.2026';   // bei jeder Änderung hochzählen
+  const APP_VERSION = '1.2 · 05.12.2026';   // bei jeder Änderung hochzählen
   const API_URL = 'https://script.google.com/macros/s/AKfycbw66Qz1-D4YGMBy3mjJ0r6evTZWcTRV4xCZkCFk51l4mQas2C3CWhWwdn9DClhTxAxKqw/exec';
 
   const $ = id => document.getElementById(id);
@@ -264,6 +265,28 @@
 
   /* ── Ergebnisanzeige ── */
   function show(cls, html) { const r = $('result'); r.className = 'result ' + cls; r.innerHTML = html; }
+
+  /* Scan-Pause: nach einem Ergebnis hält die Live-Kamera an, damit man die Meldung lesen kann.
+     OK → nach 2 Sekunden automatisch weiter; alles andere → erst nach Tippen auf „Weiter scannen“. */
+  let paused = false, resumeTimer = null;
+  function pauseScan() {
+    if (!camOn || !cam || paused) return;
+    try { cam.pause(true); paused = true; } catch (e) {}
+  }
+  function resumeScan() {
+    clearTimeout(resumeTimer);
+    if (!paused || !cam) return;
+    try { cam.resume(); } catch (e) {}
+    paused = false; lastCode = '';
+  }
+  function afterResult(status) {
+    if (!camOn) return;
+    pauseScan();
+    clearTimeout(resumeTimer);
+    if (status === 'ok' || status === 'undone') { resumeTimer = setTimeout(resumeScan, 2000); return; }
+    $('result').insertAdjacentHTML('beforeend', '<button class="next" data-fn="next" data-arg="">Weiter scannen</button>');
+  }
+  function next() { resumeScan(); idle(); }
   function who(i) {
     return `<b>${esc(i.names || i.buyer)}</b>` +
       (i.names && i.buyer && i.names !== i.buyer ? `<span>Bestellt von ${esc(i.buyer)}</span>` : '') +
@@ -278,7 +301,7 @@
   function btn(label, fn, arg) { return `<button data-fn="${fn}" data-arg="${esc(arg)}">${label}</button>`; }
   document.addEventListener('click', e => {
     const b = e.target.closest('button[data-fn]'); if (!b) return;
-    ({ undo, force, pick, count })[b.dataset.fn](b.dataset.arg);
+    ({ undo, force, pick, count, next })[b.dataset.fn](b.dataset.arg);
   });
 
   function showRes(r) {
@@ -295,6 +318,7 @@
       case 'undone':  show('idle', 'Check-in zurückgenommen'); break;
       default:        buzz([200, 100, 200]); show('bad', `❌ Nicht gefunden<span>${esc(r.code || '')}</span>`);
     }
+    afterResult(r.status);
   }
 
   let pendingForce = false;
@@ -307,7 +331,7 @@
     if (!cnt && !forceIt) pendingForce = false;
     show('idle', 'Prüfe …');
     try { showRes(await call('checkin', { variationId: cur, code, force: pendingForce, count: cnt || 0 })); }
-    catch (e) { show('bad', '❌ ' + esc(e.message)); }
+    catch (e) { show('bad', '❌ ' + esc(e.message)); afterResult('error'); }
     finally { busy = false; }
   }
   function force(ticket) { lastCode = ''; handle(ticket, true); }
@@ -319,13 +343,14 @@
 
   /* ── Kamera (Live-Scan) ── */
   async function stopCam() {
+    clearTimeout(resumeTimer);
     if (camOn && cam) await cam.stop().catch(() => {});
-    camOn = false; $('camBtn').textContent = 'Scan';
+    camOn = false; paused = false; $('camBtn').textContent = 'Scan';
   }
   $('camBtn').onclick = async () => {
     if (camOn) return stopCam();
     cam = cam || new Html5Qrcode('reader');
-    cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: 230 }, txt => handle(txt))
+    cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: 230 }, txt => { if (!paused) handle(txt); })
       .then(() => { camOn = true; $('camBtn').textContent = 'Scan stoppen'; })
       .catch(() => show('bad', '❌ Live-Scan nicht verfügbar<span>Kamerazugriff in Safari erlauben (aA → Website-Einstellungen) oder „Kamera“ benutzen.</span>'));
   };
