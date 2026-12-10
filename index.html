@@ -140,7 +140,7 @@
 
 <script>
   /* ── Einstellung: Web-App-URL des Google Scripts (endet auf /exec) ── */
-  const APP_VERSION = '1.2 · 05.12.2026';   // bei jeder Änderung hochzählen
+  const APP_VERSION = '1.3 · 10.12.2026';   // bei jeder Änderung hochzählen
   const API_URL = 'https://script.google.com/macros/s/AKfycbw66Qz1-D4YGMBy3mjJ0r6evTZWcTRV4xCZkCFk51l4mQas2C3CWhWwdn9DClhTxAxKqw/exec';
 
   const $ = id => document.getElementById(id);
@@ -301,7 +301,7 @@
   function btn(label, fn, arg) { return `<button data-fn="${fn}" data-arg="${esc(arg)}">${label}</button>`; }
   document.addEventListener('click', e => {
     const b = e.target.closest('button[data-fn]'); if (!b) return;
-    ({ undo, force, pick, count, next })[b.dataset.fn](b.dataset.arg);
+    ({ undo, force, pick, count, next })[b.dataset.fn](b.dataset.arg, b);
   });
 
   function showRes(r) {
@@ -319,6 +319,7 @@
       default:        buzz([200, 100, 200]); show('bad', `❌ Nicht gefunden<span>${esc(r.code || '')}</span>`);
     }
     afterResult(r.status);
+    if (fromSearch && (r.status === 'ok' || r.status === 'undone')) { fromSearch = false; search(); }
   }
 
   let pendingForce = false;
@@ -339,7 +340,16 @@
   async function undo(ticket) {
     try { showRes(await call('undo', { variationId: cur, ticket })); } catch (e) { show('bad', '❌ ' + esc(e.message)); }
   }
-  function pick(ticket) { lastCode = ''; handle(ticket).then(() => setTimeout(search, 300)); }
+  /* Einchecken aus der Suche: Knopf zeigt den Fortschritt, danach springt die Ansicht zum Ergebnisfeld
+     (dort ggf. „Wie viele sind da?“ / „Nicht bezahlt“), die Trefferliste wird aktualisiert. */
+  let fromSearch = false;
+  async function pick(ticket, el) {
+    if (el) { el.disabled = true; el.textContent = '…'; }
+    lastCode = ''; fromSearch = true;
+    await handle(ticket);
+    $('result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    search();
+  }
 
   /* ── Kamera (Live-Scan) ── */
   async function stopCam() {
@@ -369,7 +379,7 @@
   /* ── Suche ── */
   async function search() {
     if (!cur) return;
-    $('hits').innerHTML = '<div class="hit">Suche …</div>';
+    if (!$('hits').innerHTML) $('hits').innerHTML = '<div class="hit">Suche …</div>';
     try {
       const list = (await call('search', { variationId: cur, query: $('q').value })).hits;
       $('hits').innerHTML = list.length ? list.map(i => `
